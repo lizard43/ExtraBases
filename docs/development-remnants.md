@@ -39,3 +39,17 @@ The WB manifests identify both EB disks as reconstructions using the July 1982 G
 No ROM, assembly, build output or WB disk was modified. No build or emulator test was performed.
 
 References: [WB disks](https://github.com/lizard43/dnaTERSE-WB/tree/main/disks), [annotated TERSE](../src/terse/README.md), [disassembly](../src/eb_disassembly.asm).
+
+## Final structural pass
+
+Used the host header layout documented by WB tools/native-dictionary-observer.mjs and tools/disassemble-xc-1979.mjs: little-endian link, flags/length byte masked with $1F, name, execution token immediately following the name.
+
+Scanned all ROM offsets for names of 3–16 bytes beginning with a letter and continuing with alphanumeric or common TERSE punctuation. Found 54 lexical header candidates. Tested descending triples under a common relocated base; two apparent triples resulted, both false positives:
+- Base $1462: $2FC2 EPOS, $2FC3 POSIT, $2FFC POSIT; overlapping game strings.
+- Base $2A4A: $03BE ffv, $19CF INN, $3A13 POSIT; font mask and game strings.
+
+No validated linked host header chain under this heuristic. Shorter names, other header forms, isolated unnamed threads and noncontiguous captures are not excluded. A seven-bit mask across every byte revealed no SYSAVE, ROMHERE, OBJECT-FILE, XCBEG, XCEND, HERE-, .eot, VPTR, XC-KERNEL, EXTRABASES, all done, editor arrows or repeated dollar markers. No masked uppercase text run of at least ten characters containing four consecutive letters and at least one high-bit byte was found under the tested alphabet (letters, digits, space, period, colon, slash, hyphen).
+
+The final ROM bytes are 3A 59 35 A0 30 34 3B 43 02 36 0A 5B 3D 0B 3D E1 3C C9 3D 8C 3D 66 1F 25 37 8F 3E 4E 3E 02 01 80. The last token address is $0102; terminal $80 follows it. Whole-image additive sum $27 and XOR $A5. Neither establishes a checksum role; retain the byte as original data without assigning a purpose.
+
+Close this initial EB remnant sweep with no validated orphan host dictionary or source screen, while preserving positive evidence of kernel lineage, shared font sequences and source-to-target correspondence. No exhaustive proof of absence is claimed.
