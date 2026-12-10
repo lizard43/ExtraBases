@@ -22,7 +22,7 @@ Z80 source, decoded TERSE streams, and data tables
 `src/extra_bases.inc`  
 ROM and RAM equates included by the disassembly
 
-`src/terse/extra-bases-11-20-79.terse`  
+`src/terse/extra-bases-11-20-79-v20261026-0001.terse`  
 TERSE source blocks
 
 `src/terse/README.md`  
@@ -99,7 +99,7 @@ A high-level word begins with `RST $08`. `_ENTER` saves the caller's `BC` on the
 
 Inline operands are explicit data: token `$19` carries a byte, `$1B` carries a cell, `$1E/$1F` carry branch destinations, and `$2E` carries a counted string. Array and inline-base operations carry their base-address cells. The disassembly expresses these boundaries with `DB` and `DW` and identifies each token's destination.
 
-Forty complete definitions are linked to their TERSE source blocks. These include `BONE`, `BZERO`, `WHBODDS`, runner-occupancy checks, event strings, continuation prompts, `INNODDS`, `RETPA`, and `SETTFPA`. The [ROM map](docs/extra_bases_rom_map.md) lists their addresses and source blocks.
+Forty complete definitions are linked to their TERSE source blocks. These include `BONE`, `BZERO`, `WHBODDS`, runner-occupancy checks, event strings, continuation prompts, `INNODDS`, `RETPA`, and `SETTFPA`. The [annotated TERSE source](src/terse/README.md) provides the source-block reference; the [disassembly](src/eb_disassembly.asm) records target addresses.
 
 ## Graphics and text
 
@@ -126,13 +126,13 @@ Six pre-rendered five-row text patterns occupy `$0439–$04AB`:
 
 The 497 bytes at `$0F20–$1110` contain 64 seven-byte action records and 49 one-byte commands. An action sets magic, animation selection, update count, and signed fixed-point Y/X increments. Commands select movement handlers, record base fielders, start throws, deactivate vectors, and select the standing action.
 
-`OPTBL` at `$278F` dispatches commands `$02–$0E`. `OPCODECHK`, `LOADANM`, `ANMSEQLOAD`, and `PACTLOAD` decode the records and populate each vector. The animation pointer tables at `$088D–$0958` connect the 11-entry `PATTERNS` matrix to perspective tables, animation sequences, and bitmap assets. The [playaction reference](docs/extra_bases_playactions.md) lists the tables and command targets.
+`OPTBL` at `$278F` dispatches commands `$02–$0E`. `OPCODECHK`, `LOADANM`, `ANMSEQLOAD`, and `PACTLOAD` decode the records and populate each vector. The animation pointer tables at `$088D–$0958` connect the 11-entry `PATTERNS` matrix to perspective tables, animation sequences, and bitmap assets. The [disassembly](src/eb_disassembly.asm) records the tables and command targets.
 
 ## Music processor
 
 The native music processor reads command streams through the pointer at `$7C1C`. Commands set sound registers, load note durations, and transfer to other stream addresses. Native helpers advance the stream pointer and maintain its repeat/start/timer state.
 
-The disassembly bounds and names `BALLSCORE`, `COINSCORE`, `FOULSCORE`, `CRACKSCORE`, `FENCESCORE`, `TAKE_ME`, `SAFESCORE`, and `OUTSCORE` using the TERSE score definitions. The [ROM map](docs/extra_bases_rom_map.md#music-streams) records each range.
+The disassembly bounds and names `BALLSCORE`, `COINSCORE`, `FOULSCORE`, `CRACKSCORE`, `FENCESCORE`, `TAKE_ME`, `SAFESCORE`, and `OUTSCORE` using the TERSE score definitions. The [disassembly](src/eb_disassembly.asm) records the named streams.
 
 ## RAM and I/O
 
@@ -142,7 +142,7 @@ Thirteen 31-byte vector records occupy `$7CDA–$7E6C`: four runners, pitcher, f
 
 The foreground sentry at `$3E4E` polls the pending game flags and calls button, pitch, outfield, throw, contact, catch, and score handlers. Its TERSE callback at `$3E11` services higher-level requests.
 
-Cabinet and DIP inputs use the sound/I/O read ports. Port `$13` returns the selected trackball delta; writing `$28` selects its axis/station. Port `$20` drives coin-counter outputs. The [memory and I/O reference](docs/extra_bases_memory_map.md) records the address ranges and bit assignments.
+Cabinet and DIP inputs use the sound/I/O read ports. Port `$13` returns the selected trackball delta; writing `$28` selects its axis/station. Port `$20` drives coin-counter outputs. The [RAM and I/O equates](src/extra_bases.inc) and [hardware reference](docs/extra_bases_hardware_reference.md) provide the corresponding reference material.
 
 ## Disk
 
