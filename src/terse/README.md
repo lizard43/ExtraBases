@@ -12,6 +12,98 @@ Host TERSE drives the build; target TERSE runs the game; postfix assembler emits
 
 Bitmaps appear as comment-style pixel grids beside the code: `#` marks a set bit and `.` marks a clear bit. Each row begins with `;` to distinguish the illustration from the source. Sprite grids follow byte-emission order after separating the hotspot and size headers. Large-font glyphs use ten 8-bit rows; packed small-font glyphs use five 3-bit rows. Drawing routines apply expansion, mirroring, shifting and palette selection at display time.
 
+## Game Software Architecture
+
+Extra Bases combines threaded TERSE, native Z80 routines, and a specialized interpreter for player and ball actions. The program's original vocabulary identifies the major components: `PUP` initializes the game, `SENTRY` watches game conditions, `TERSECHK` handles higher-level requests, and `INTERRUPT` advances the time-dependent work. The vector records and playaction tables connect game decisions to movement and animation.
+
+| Component | Responsibility | Source |
+| --- | --- | --- |
+| `PUP` | Power-up, attract-state initialization and entry into the game loop | [133](#block-133) |
+| `SENTRY` | Native foreground condition polling and handler dispatch | [132](#block-132) |
+| `TERSECHK` | High-level inning, player selection and credit processing | [132](#block-132) |
+| `DOVERB` | Compile a native-to-threaded TERSE invocation and return bridge | [98](#block-98) |
+| Vector records | Shared object position, movement, drawing and action state | [148](#block-148) |
+| `PLAYACT` and `OPTBL` | Interpret object action commands and advance animation | [199–203](#block-199) |
+| `INTERRUPT` | Schedule vector updates, service time-dependent work and generate requests | [264–269](#block-264) |
+
+### The Sentry
+
+A sentry watches for conditions that require attention. In Extra Bases, the original source calls `SENTRY` the game loop. Unlike the threaded game loop of Sea Wolf II, Extra Bases implements its main foreground loop as a native Z80 word. [Block 133](#block-133) defines the high-level entry word `PUP`, which initializes commercial video, the screen, music and attract state, then calls `TF` (take the field) and enters `SENTRY`.
+
+[Block 132](#block-132) defines the entire sentry loop. It preserves BC, reads nine conditions in a fixed order, and conditionally calls their native handlers.
+
+| Condition | Handler | Purpose |
+| --- | --- | --- |
+| `TAKEFIELD` (zero) | `BUTTONCHK` | Service pitch, swing and runner controls during normal play |
+| `PITCHTIME` | `TBALLPITCH` | Update pitch velocities from trackball input |
+| `OFTOTBL` | `OFLDTBL` | Install outfield actions |
+| `THROWTIME` | `THROWBALL` | Initiate a ball movement action |
+| `THROWANM` | `THROWANIM` | Prepare a throwing player's animation and destination |
+| `HITTIME` | `BATHIT` | Process bat contact and initiate play logic |
+| `CAUGHT` | `CHKCAUGHT` | Resolve catches and their consequences |
+| `SCRTIME` | `CHKSCRTIME` | Update the score |
+| `STMUSIC` | `STARTMUSIC` | Start the requested music or sound sequence |
+
+The first condition is active when zero (`CZ,`); the remaining eight use `CNZ,` and are active when nonzero. For example, `HITTIME LDA, A ANA, ' BATHIT CNZ,` emits a byte load, a zero test and a conditional native CALL. All applicable handlers are visited in order rather than selecting just one. After those checks, `DOVERB TERSECHK` invokes the higher-level word, and the loop restores BC and jumps back to `SENTRY`.
+
+This is a polling dispatcher, not a FIFO event queue or a preemptive task scheduler. Some conditions represent pending requests; others gate continuous activity. The interrupt system can preempt the foreground loop.
+
+### Crossing Between Native Code and TERSE
+
+Extra Bases uses byte-token threaded TERSE (TTC): the interpreter obtains a token through BC and looks up its native execution address in a dispatch table. BC is the threaded instruction pointer, and IX holds TERSE control/return state. The reconstructed compiler support in [Block 98](#block-98) implements `DOVERB` with an emitted `RST $08`, threaded call/return tokens and a shared native return bridge. This allows a native routine to execute a TERSE word and resume native execution after it returns.
+
+`TERSECHK` advances the random generator with `0 RND DROP` and checks four conditions with ordinary TERSE `B@ IF ... THEN` expressions:
+
+| Condition | TERSE word | Purpose |
+| --- | --- | --- |
+| `TFTIME` | `TF` | Inning transitions, game-over and field preparation |
+| `SELECT` | `PLRSELECT` | Present the player selection |
+| `CHKPLRS` | `PLRCHK` | Check player-start input |
+| `UPCRED` | `CREDARROW` | Apply credits and update the last-inning marker |
+
+The language is extended with words that express baseball rules, while native code handles frequent state tests and operations requiring efficient execution. Native routines can themselves invoke TERSE: `BATHIT` invokes `INLOG` in [Block 124](#block-124), and the interrupt handler invokes `STRINGPRC` and `SCOREME` in [Block 268](#block-268).
+
+### Interrupt Scheduling and Foreground Requests
+
+[Blocks 264](#block-264), [265](#block-265) and [266](#block-266) implement a rotating vector scheduler. `WHICHINT` selects one of four starting pointers in `WINTBL`, and the main game interrupt visits three player records using the `VLENGTH` stride. The four groups cover twelve player records. The ball receives separate processing along with the bat on each game-interrupt pass ([267](#block-267)).
+
+[Block 268](#block-268) services music, timers, trackball input, coins, event text and score display. `INTFLAG` guards nested main-game update work; the handler enables interrupts to allow palette IRQs during that work. [Block 269](#block-269) supplies the scanline palette handler and alternate home-run flashing schedule. Palette interrupts and main game interrupts therefore serve separate purposes.
+
+Shared RAM connects the interrupt and foreground contexts:
+
+| Producer | Shared condition | Foreground consumer |
+| --- | --- | --- |
+| [`BATHITCHK`](#block-258) | `HITTIME` | `BATHIT` |
+| [`TIMER`](#block-254) | `THROWTIME` | `THROWBALL` |
+| [`TIMER`](#block-254) | `THROWANM` | `THROWANIM` |
+| [`BLPOSCHK`](#block-263) | `CAUGHT` | `CHKCAUGHT` |
+| [`TIMER`](#block-254) | `TFTIME` | `TF`, through `TERSECHK` |
+| [`CHKCOIN1`](#block-287) / [`CHKCOIN2`](#block-288) | `UPCRED` | `CREDARROW`, through `TERSECHK` |
+
+For example, interrupt-driven `BATHITCHK` checks the bat's contact window against the ball position. It sets `HITTIME` when contact is detected. The foreground `SENTRY` sees the condition, calls `BATHIT`, and the handler invokes `INLOG` to initiate the appropriate play before clearing the hit request. The interrupt continues to advance the resulting player and ball actions.
+
+### Vector Records and Playaction Processing
+
+[Block 148](#block-148) defines the shared 31-byte vector record. Thirteen records represent four runners, the pitcher, four infielders, three outfielders, and the ball. Each carries fixed-point position and velocity, animation and pattern pointers, perspective, status/base information, drawing state, destinations, and a playaction instruction pointer (`VPLAYACTPC`) with an update count (`VUPDATE#`).
+
+The main game interrupt processes each active selected player record in this order ([266](#block-266)):
+
+```text
+VERASE  ->  PLAYACT  ->  VECTOR  ->  PERSPECTIVE  ->  VWRITE
+```
+
+`VERASE` removes the previous image; `PLAYACT` advances object behavior; `VECTOR` updates and clamps coordinates; `PERSPECTIVE` selects the appropriate scale; and `VWRITE` draws the object. The ball has a related update path in Block 267.
+
+The playaction processor is a game-specific interpreter distinct from the TERSE interpreter:
+
+- [199](#block-199): `OPTBL` maps action command bytes to native handler addresses.
+- [200](#block-200): `OPCODECHK` dispatches commands; `LOADANM` selects animation groups.
+- [201](#block-201): `PACTLOAD` loads action records and advances the object's action pointer; `ANMSEQLOAD` selects animation sequences by perspective.
+- [202](#block-202): `PATFETCH` advances animation and selects the pattern.
+- [203](#block-203): `PLAYACT` controls action loading and update counts, and calls the animation and pattern routines.
+
+This separates the decision to start an action from its execution over successive interrupts. Foreground game handlers arrange object actions; subsequent vector updates consume the selected action streams. TERSE, the native sentry, and the playaction processor together provide a vocabulary for the baseball game and an efficient mechanism for executing it on the original hardware.
+
 ## Block index
 
 | Block | Description |
